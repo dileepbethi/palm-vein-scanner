@@ -3,12 +3,11 @@ import cv2
 import numpy as np
 import time
 
-st.set_page_config(page_title="Metro Palm Ticketing System", page_icon="🚇", layout="wide")
+st.set_page_config(page_title="Metro Palm Ticketing Gateway", page_icon="🚇", layout="wide")
 
-st.title("🚇 Metro Palm-Vein Biometric Ticketing Gateway")
-st.caption("Zero-Contact Instant Metro Gate Access Prototype")
+st.title("🚇 Metro Palm-Vein Biometric Ticketing System")
+st.caption("Entry / Exit Distance-Based Fare System Prototype")
 
-# Helper function to extract feature vector/pattern
 def process_palm(img):
     gray = cv2.cvtColor(img, cv2.COLOR_RGB2GRAY)
     denoised = cv2.bilateralFilter(gray, d=9, sigmaColor=75, sigmaSpace=75)
@@ -19,110 +18,115 @@ def process_palm(img):
     )
     return vein_pattern
 
-# Helper to calculate similarity score between two images
 def calculate_similarity(img1, img2):
-    # Resize to same dimensions
     img1_resized = cv2.resize(img1, (200, 200))
     img2_resized = cv2.resize(img2, (200, 200))
-    
-    # Calculate Mean Squared Error / Match percentage
     diff = cv2.absdiff(img1_resized, img2_resized)
     non_zero = np.count_nonzero(diff)
-    total_pixels = 200 * 200
-    similarity = max(0, 100 - (non_zero / total_pixels * 100))
+    similarity = max(0, 100 - (non_zero / (200 * 200) * 100))
     return round(similarity, 2)
 
-# Simulated Database of Registered Users
-if "db" not in st.state_dict:
-    st.state_dict["db"] = {}
+# Session State Storage
+if "db" not in st.session_state:
+    st.session_state["db"] = {}
 
 sidebar = st.sidebar
 sidebar.header("👤 Passenger Registration")
-reg_name = sidebar.text_input("Passenger Name")
-reg_file = sidebar.file_uploader("Upload Palm Image for Registration", type=["jpg", "png", "jpeg"], key="reg")
+reg_name = sidebar.text_input("Passenger ID", value="User 1")
+reg_file = sidebar.file_uploader("Upload Palm Image", type=["jpg", "png", "jpeg"], key="reg")
 
 if sidebar.button("Register Passenger") and reg_name and reg_file:
     file_bytes = np.asarray(bytearray(reg_file.read()), dtype=np.uint8)
     img = cv2.imdecode(file_bytes, 1)
     img = cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
-    processed_vein = process_palm(img)
     
-    st.state_dict["db"][reg_name] = {
-        "vein": processed_vein,
-        "balance": 150.0  # Default Metro Card Balance
+    st.session_state["db"][reg_name] = {
+        "vein": process_palm(img),
+        "balance": 200.0,
+        "status": "OUT",
+        "entry_station": None
     }
-    sidebar.success(f"Registered {reg_name} successfully! Balance: ₹150")
+    sidebar.success(f"Registered {reg_name}! Balance: ₹200")
 
-# Main Gateway Scanning Section
+# Gate Type Selection
+gate_type = st.radio("Select Turnstile Mode:", ("🟢 ENTRY GATE", "🔴 EXIT GATE"), horizontal=True)
+station_name = st.selectbox("Select Station Location:", ["Ameerpet", "Miyapur", "MGBS", "Hitec City", "LB Nagar"])
+
 col1, col2 = st.columns([1, 1])
 
 with col1:
-    st.subheader("📷 Metro Turnstile Gate Scanner")
-    input_type = st.radio("Scanner Input:", ("Upload Scan Image", "Webcam"), horizontal=True)
-    
+    st.subheader("📷 Turnstile Scanner")
+    uploaded = st.file_uploader("Scan Palm Image at Gate", type=["jpg", "png", "jpeg"], key="scan")
     scan_image = None
-    if input_type == "Webcam":
-        cam = st.camera_input("Place Palm Over Scanner")
-        if cam:
-            file_bytes = np.asarray(bytearray(cam.read()), dtype=np.uint8)
-            scan_image = cv2.cvtColor(cv2.imdecode(file_bytes, 1), cv2.COLOR_BGR2RGB)
-    else:
-        uploaded = st.file_uploader("Scan Palm Image", type=["jpg", "png", "jpeg"], key="scan")
-        if uploaded:
-            file_bytes = np.asarray(bytearray(uploaded.read()), dtype=np.uint8)
-            scan_image = cv2.cvtColor(cv2.imdecode(file_bytes, 1), cv2.COLOR_BGR2RGB)
+    if uploaded:
+        file_bytes = np.asarray(bytearray(uploaded.read()), dtype=np.uint8)
+        scan_image = cv2.cvtColor(cv2.imdecode(file_bytes, 1), cv2.COLOR_BGR2RGB)
 
 with col2:
-    st.subheader("⚡ Gateway Processing & Matching")
+    st.subheader("⚡ Turnstile Decision Engine")
     if scan_image is not None:
-        st.image(scan_image, caption="Captured Live Palm Scan", width=250)
+        st.image(scan_image, caption="Scanned Palm", width=220)
         
-        if st.button("🚀 Process & Authenticate Entry", type="primary"):
+        if st.button("🚀 Process Scan", type="primary"):
             start_time = time.time()
             live_vein = process_palm(scan_image)
             
             best_match = None
             highest_score = 0.0
             
-            # Match against database
-            for name, user_data in st.state_dict["db"].items():
+            for name, user_data in st.session_state["db"].items():
                 score = calculate_similarity(live_vein, user_data["vein"])
                 if score > highest_score:
                     highest_score = score
                     best_match = name
             
             latency = round((time.time() - start_time) * 1000, 2)
+            st.write(f"⏱️ **Latency:** `{latency} ms` | **Match:** `{highest_score}%`")
             
-            st.write(f"⏱️ **Matching Latency:** `{latency} ms`")
-            
-            # Threshold verification (Match score threshold)
             if highest_score >= 60.0 and best_match:
-                user = st.state_dict["db"][best_match]
-                fare = 30.0
-                if user["balance"] >= fare:
-                    user["balance"] -= fare
-                    st.success(f"🟢 **ACCESS GRANTED - GATE OPENED**")
-                    st.balloons()
-                    st.metric(label="Passenger Recognized", value=best_match)
-                    st.metric(label="Match Confidence", value=f"{highest_score}%")
-                    st.metric(label="Remaining Wallet Balance", value=f"₹{user['balance']}")
+                user = st.session_state["db"][best_match]
+                
+                # ENTRY LOGIC
+                if "ENTRY" in gate_type:
+                    if user["status"] == "IN":
+                        st.warning(f"⚠️ {best_match} is ALREADY checked in at {user['entry_station']}. Exit first.")
+                    else:
+                        user["status"] = "IN"
+                        user["entry_station"] = station_name
+                        st.success(f"🟢 **GATE OPENED - WELCOME!**")
+                        st.info(f"Passenger: **{best_match}** | Entry: **{station_name}**")
+                        st.caption("Fare will be deducted at the EXIT gate.")
+                
+                # EXIT LOGIC
                 else:
-                    st.error("🔴 **INSUFFICIENT BALANCE** - Please Recharge Wallet")
+                    if user["status"] == "OUT":
+                        st.error(f"❌ Invalid Exit! {best_match} has no active ENTRY record.")
+                    else:
+                        fare = 35.0  # Metro trip fare
+                        if user["balance"] >= fare:
+                            user["balance"] -= fare
+                            user["status"] = "OUT"
+                            prev_station = user["entry_station"]
+                            user["entry_station"] = None
+                            
+                            st.success(f"🟢 **GATE OPENED - HAVE A SAFE JOURNEY!**")
+                            st.balloons()
+                            st.metric(label="Passenger ID", value=best_match)
+                            st.metric(label="Trip Route", value=f"{prev_station} ➡️ {station_name}")
+                            st.metric(label="Fare Deducted", value=f"₹{fare}")
+                            st.metric(label="Remaining Balance", value=f"₹{user['balance']}")
+                        else:
+                            st.error(f"🔴 **INSUFFICIENT BALANCE** (Current: ₹{user['balance']}, Required: ₹{fare})")
             else:
-                st.error("🔴 **ACCESS DENIED** - Unregistered / Unrecognized Palm Pattern")
-                if highest_score > 0:
-                    st.warning(f"Closest match confidence: {highest_score}% (Threshold: 60%)")
-    else:
-        st.info("Awaiting Palm Scan at the Turnstile...")
+                st.error("🔴 **ACCESS DENIED** - Unregistered Palm Pattern")
 
-# Display Registered Database
 st.divider()
 st.subheader("📋 Registered Metro Biometric Database")
-if st.state_dict["db"]:
-    cols = st.columns(len(st.state_dict["db"]))
-    for idx, (name, data) in enumerate(st.state_dict["db"].items()):
+if st.session_state["db"]:
+    cols = st.columns(len(st.session_state["db"]))
+    for idx, (name, data) in enumerate(st.session_state["db"].items()):
         with cols[idx]:
-            st.write(f"**{name}** | Balance: ₹{data['balance']}")
-            st.image(data["vein"], caption=f"{name}'s Biometric Pattern", width=150)
-else:
-    st.write("No passengers registered yet. Use the left sidebar to add passengers.")
+            st.write(f"**{name}**")
+            st.write(f"Balance: **₹{data['balance']}**")
+            st.write(f"Status: **{data['status']}**" + (f" ({data['entry_station']})" if data['entry_station'] else ""))
+            st.image(data["vein"], caption=f"Template", width=130)
