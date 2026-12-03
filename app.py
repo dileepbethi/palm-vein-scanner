@@ -1,19 +1,8 @@
-import base64
-import json
-import time
-import cv2
-import numpy as np
 import streamlit as st
 import streamlit.components.v1 as components
 
-from vein_extractor import (
-    decode_image_bytes,
-    extract_vein_features,
-    match_biometric_descriptors,
-)
-
 st.set_page_config(
-    page_title="Palm Vein Fare Gate | Hyderabad Metro",
+    page_title="Hyderabad Metro | Palm Vein AFC Terminal",
     layout="wide",
     initial_sidebar_state="collapsed",
 )
@@ -50,393 +39,914 @@ HTML_APP = """<!DOCTYPE html>
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600;700&display=swap" rel="stylesheet" />
 <style>
   :root {
-    --page: #EDF2F3;
-    --ink: #0E2A35;
-    --ink-2: #17404F;
-    --muted: #52707B;
-    --line: #D3DFE2;
-    --card: #FFFFFF;
-    --metro: #1F5FD1;
-    --ok: #2FD08A;
-    --bad: #FF7A7A;
-    --warn: #F2B84B;
-    --sel-bg: #EBF2FF;
-    --input-bg: #FFFFFF;
+    --bg-canvas: #F6F7F9;
+    --bg-surface: #FFFFFF;
+    --bg-subtle: #EEF1F5;
+    --text-primary: #111827;
+    --text-secondary: #4B5563;
+    --text-muted: #6B7280;
+    --border-hairline: #E2E6EC;
+    --border-strong: #CBD2DC;
+    --brand-blue: #0057B8;
+    --brand-blue-hover: #004494;
+    --brand-blue-soft: #EBF3FC;
+    --accent-amber: #D97706;
+    --accent-amber-soft: #FEF3C7;
+    --status-ok: #059669;
+    --status-ok-soft: #D1FAE5;
+    --status-err: #DC2626;
+    --status-err-soft: #FEE2E2;
+    --gate-idle-bg: #111827;
+    --gate-ok-bg: #064E3B;
+    --gate-err-bg: #7F1D1D;
+    --shadow-sm: 0 1px 2px rgba(16, 24, 40, 0.04);
+    --shadow-md: 0 4px 12px rgba(16, 24, 40, 0.06);
   }
 
   html[data-theme="dark"] {
-    --page: #0B111A;
-    --ink: #F1F5F9;
-    --ink-2: #E2E8F0;
-    --muted: #94A3B8;
-    --line: #233044;
-    --card: #131B27;
-    --metro: #3B82F6;
-    --ok: #2FD08A;
-    --bad: #FF7A7A;
-    --warn: #F2B84B;
-    --sel-bg: #1B293E;
-    --input-bg: #0F1622;
+    --bg-canvas: #090B0E;
+    --bg-surface: #12151B;
+    --bg-subtle: #1A1F28;
+    --text-primary: #F9FAFB;
+    --text-secondary: #D1D5DB;
+    --text-muted: #9CA3AF;
+    --border-hairline: #222732;
+    --border-strong: #323949;
+    --brand-blue: #3B82F6;
+    --brand-blue-hover: #2563EB;
+    --brand-blue-soft: #17253B;
+    --accent-amber: #F59E0B;
+    --accent-amber-soft: #2D210E;
+    --status-ok: #10B981;
+    --status-ok-soft: #0C2E24;
+    --status-err: #F87171;
+    --status-err-soft: #361518;
+    --gate-idle-bg: #141923;
+    --gate-ok-bg: #064E3B;
+    --gate-err-bg: #7F1D1D;
+    --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
+    --shadow-md: 0 6px 16px rgba(0, 0, 0, 0.45);
   }
 
-  * { box-sizing: border-box; }
+  * {
+    box-sizing: border-box;
+    -webkit-tap-highlight-color: transparent;
+  }
+
   html, body {
     margin: 0;
     min-height: 100vh;
-    background: var(--page);
-    color: var(--ink);
-    font-family: "Figtree", ui-sans-serif, system-ui, sans-serif;
+    background: var(--bg-canvas);
+    color: var(--text-primary);
+    font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
     -webkit-font-smoothing: antialiased;
-    transition: background-color 0.25s ease, color 0.25s ease;
+    transition: background-color 0.2s ease, color 0.2s ease;
   }
 
-  button, input, select { font: inherit; color: inherit; }
-  button { cursor: pointer; border: none; }
-  button:disabled { cursor: not-allowed; opacity: 0.5; }
-  .num { font-variant-numeric: tabular-nums; }
+  .mono {
+    font-family: "JetBrains Mono", ui-monospace, monospace;
+    font-variant-numeric: tabular-nums;
+  }
 
-  .wrap {
-    max-width: 1180px;
+  /* Strict Tactile Button System */
+  button, .btn-label {
+    font-family: inherit;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    line-height: 1;
+    white-space: nowrap;
+    border-radius: 10px;
+    font-weight: 600;
+    cursor: pointer;
+    user-select: none;
+    transition: transform 0.1s ease, background-color 0.15s ease, border-color 0.15s ease, opacity 0.15s ease;
+  }
+
+  button:active:not(:disabled), .btn-label:active {
+    transform: scale(0.98);
+  }
+
+  button:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+
+  .shell {
+    max-width: 1200px;
     margin: 0 auto;
-    padding: 22px 20px 40px 20px;
+    padding: 20px 24px 44px 24px;
   }
 
-  /* Header */
+  /* Top Navigation Bar */
   .topbar {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 14px;
+    gap: 16px;
     flex-wrap: wrap;
-    margin-bottom: 18px;
+    padding-bottom: 18px;
+    border-bottom: 1px solid var(--border-hairline);
+    margin-bottom: 20px;
   }
 
-  .brand { display: flex; align-items: center; gap: 12px; }
-  .brand-icon {
-    width: 44px; height: 44px; border-radius: 14px;
-    background: var(--metro); color: #FFFFFF;
-    display: grid; place-items: center; flex-shrink: 0;
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 12px;
   }
-  .brand h1 { margin: 0; font-size: 1.45rem; font-weight: 800; line-height: 1.15; }
-  .brand p { margin: 2px 0 0 0; font-size: 0.88rem; color: var(--muted); }
 
-  /* White / Black Theme Toggle */
-  .theme-toggle {
-    display: inline-flex;
-    background: var(--card);
-    border: 1px solid var(--line);
-    border-radius: 14px;
-    padding: 4px;
-    gap: 4px;
-  }
-  .theme-btn {
-    padding: 7px 14px;
+  .brand-mark {
+    width: 40px;
+    height: 40px;
     border-radius: 10px;
-    font-size: 0.82rem;
-    font-weight: 700;
-    background: transparent;
-    color: var(--muted);
-    transition: all 0.2s ease;
-  }
-  .theme-btn.active { background: #0E2A35; color: #FFFFFF; }
-  html[data-theme="dark"] .theme-btn.active { background: #3B82F6; color: #FFFFFF; }
-
-  /* Main Layout */
-  .main-grid {
+    background: var(--brand-blue);
+    color: #FFFFFF;
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 340px;
+    place-items: center;
+    flex-shrink: 0;
+  }
+
+  .brand-title {
+    margin: 0;
+    font-size: 1.15rem;
+    font-weight: 700;
+    letter-spacing: -0.015em;
+  }
+
+  .brand-sub {
+    margin: 3px 0 0 0;
+    font-size: 0.8rem;
+    color: var(--text-muted);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .corridor-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 2px 8px;
+    border-radius: 6px;
+    background: var(--brand-blue-soft);
+    color: var(--brand-blue);
+    font-size: 0.72rem;
+    font-weight: 600;
+  }
+
+  /* Segmented Controls */
+  .segmented {
+    display: inline-flex;
+    align-items: center;
+    background: var(--bg-subtle);
+    border: 1px solid var(--border-hairline);
+    border-radius: 11px;
+    padding: 3px;
+    gap: 3px;
+  }
+
+  .seg-item {
+    height: 32px;
+    padding: 0 13px;
+    border-radius: 8px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--text-secondary);
+    font-size: 0.8rem;
+  }
+
+  .seg-item.active {
+    background: var(--bg-surface);
+    color: var(--text-primary);
+    border-color: var(--border-hairline);
+    box-shadow: var(--shadow-sm);
+  }
+
+  /* Workspace Grid */
+  .grid-main {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 360px;
     gap: 20px;
     align-items: start;
   }
-  @media (max-width: 920px) {
-    .main-grid { grid-template-columns: 1fr; }
+
+  @media (max-width: 960px) {
+    .grid-main { grid-template-columns: 1fr; }
   }
 
-  .panel {
-    background: var(--card);
-    border: 1px solid var(--line);
-    border-radius: 20px;
-    padding: 18px;
+  .card {
+    background: var(--bg-surface);
+    border: 1px solid var(--border-hairline);
+    border-radius: 16px;
+    padding: 18px 20px;
+    box-shadow: var(--shadow-sm);
   }
 
-  /* Entry / Exit Segmented Control */
-  .controls-row {
+  /* Gate Toolbar */
+  .gate-bar {
     display: flex;
-    flex-wrap: wrap;
     align-items: center;
+    justify-content: space-between;
     gap: 12px;
-    margin-bottom: 16px;
+    flex-wrap: wrap;
+    margin-bottom: 14px;
   }
-  .seg-group {
+
+  .station-picker {
     display: inline-flex;
-    background: var(--card);
-    border: 1px solid var(--line);
-    border-radius: 16px;
-    padding: 4px;
+    align-items: center;
+    gap: 8px;
+    background: var(--bg-surface);
+    border: 1px solid var(--border-hairline);
+    border-radius: 10px;
+    padding: 0 12px;
+    height: 38px;
   }
-  .seg-btn {
+
+  .station-picker label {
+    font-size: 0.78rem;
+    font-weight: 600;
+    color: var(--text-muted);
+    white-space: nowrap;
+  }
+
+  .station-select {
+    border: none;
+    background: transparent;
+    color: var(--text-primary);
+    font-size: 0.85rem;
+    font-weight: 600;
+    outline: none;
+    cursor: pointer;
+  }
+
+  .station-select option {
+    background: var(--bg-surface);
+    color: var(--text-primary);
+  }
+
+  /* Turnstile Optical Console */
+  .turnstile {
+    background: var(--gate-idle-bg);
+    color: #F9FAFB;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 20px;
+    padding: 26px 28px;
+    margin-bottom: 18px;
+    transition: background-color 0.3s ease;
+    box-shadow: var(--shadow-md);
+  }
+
+  .turnstile[data-state="approved"] { background: var(--gate-ok-bg); }
+  .turnstile[data-state="denied"] { background: var(--gate-err-bg); }
+
+  .turnstile-grid {
+    display: grid;
+    grid-template-columns: 188px minmax(0, 1fr);
+    gap: 26px;
+    align-items: center;
+  }
+
+  @media (max-width: 640px) {
+    .turnstile-grid { grid-template-columns: 1fr; }
+  }
+
+  /* Sensor Aperture */
+  .aperture {
+    position: relative;
+    width: 188px;
+    height: 188px;
+    margin: 0 auto;
+    border-radius: 20px;
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    display: grid;
+    place-items: center;
+    overflow: hidden;
+  }
+
+  .aperture video {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    transform: scaleX(-1);
+    filter: contrast(1.25) saturate(0.2) sepia(0.3) hue-rotate(95deg);
+  }
+
+  .reticle {
+    position: absolute;
+    inset: 14px;
+    border: 1.5px dashed rgba(255, 255, 255, 0.28);
+    border-radius: 14px;
+    pointer-events: none;
+  }
+
+  .aperture.scanning .reticle {
+    border-color: #34D399;
+    box-shadow: inset 0 0 20px rgba(52, 211, 153, 0.2);
+  }
+
+  .laser-beam {
+    position: absolute;
+    left: 10px;
+    right: 10px;
+    height: 2px;
+    background: #34D399;
+    box-shadow: 0 0 12px #34D399;
+    animation: scanBeam 1s ease-in-out infinite alternate;
+  }
+
+  @keyframes scanBeam {
+    from { top: 14px; }
+    to { top: 172px; }
+  }
+
+  .status-kicker {
     display: flex;
     align-items: center;
-    gap: 7px;
-    padding: 8px 16px;
-    border-radius: 12px;
-    font-size: 0.88rem;
+    gap: 8px;
+    flex-wrap: wrap;
+    font-size: 0.78rem;
+    color: rgba(255, 255, 255, 0.72);
+    margin: 0 0 6px 0;
+  }
+
+  .kicker-badge {
+    padding: 3px 8px;
+    border-radius: 6px;
+    background: rgba(255, 255, 255, 0.12);
+    color: #FFFFFF;
+    font-weight: 600;
+    font-size: 0.72rem;
+  }
+
+  .gate-headline {
+    margin: 0;
+    font-size: 1.75rem;
     font-weight: 700;
-    background: transparent;
-    color: var(--muted);
+    letter-spacing: -0.02em;
+    line-height: 1.2;
+    color: #FFFFFF;
   }
-  .seg-btn.active { background: #0E2A35; color: #FFFFFF; }
-  html[data-theme="dark"] .seg-btn.active { background: #3B82F6; color: #FFFFFF; }
 
-  /* Gate Hero Console */
-  .gate {
-    background: #0E2A35;
-    color: #F2FAFA;
-    border-radius: 28px;
-    padding: 30px 34px;
-    transition: background-color 0.35s ease;
-    margin-bottom: 18px;
+  .gate-copy {
+    margin: 8px 0 0 0;
+    font-size: 0.9rem;
+    line-height: 1.5;
+    color: rgba(255, 255, 255, 0.82);
+    max-width: 480px;
   }
-  .gate[data-kind="approved"] { background: #0C4A3A; }
-  .gate[data-kind="denied"] { background: #5A1D2A; }
 
-  .gate-inner {
-    display: grid;
-    grid-template-columns: 196px minmax(0, 1fr);
-    gap: 28px;
+  /* Scan Progress */
+  .scan-meter {
+    margin-top: 14px;
+    max-width: 300px;
+  }
+  .meter-track {
+    height: 6px;
+    border-radius: 99px;
+    background: rgba(255, 255, 255, 0.15);
+    overflow: hidden;
+  }
+  .meter-fill {
+    height: 100%;
+    background: #34D399;
+    transition: width 0.12s linear;
+  }
+
+  /* Receipt Chips */
+  .receipt-strip {
+    display: flex;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin-top: 14px;
+  }
+  .receipt-cell {
+    background: rgba(255, 255, 255, 0.1);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 10px;
+    padding: 8px 14px;
+  }
+  .receipt-cell span {
+    display: block;
+    font-size: 0.7rem;
+    color: rgba(255, 255, 255, 0.68);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
+  .receipt-cell strong {
+    display: block;
+    font-size: 1.15rem;
+    font-weight: 700;
+    margin-top: 2px;
+    color: #FFFFFF;
+  }
+
+  /* Action Button Row */
+  .action-bar {
+    display: flex;
     align-items: center;
-  }
-  @media (max-width: 640px) {
-    .gate-inner { grid-template-columns: 1fr; text-align: center; }
-  }
-
-  .scanner-box {
-    position: relative;
-    width: 190px;
-    height: 190px;
-    margin: 0 auto;
-    display: grid;
-    place-items: center;
-  }
-  .ring-circle {
-    width: 170px;
-    height: 170px;
-    border-radius: 50%;
-    border: 2px solid rgba(255, 255, 255, 0.25);
-    background: rgba(255, 255, 255, 0.05);
-    display: grid;
-    place-items: center;
-  }
-  .ring-circle.scanning {
-    border-color: var(--ok);
-    animation: ring 1.4s ease-in-out infinite;
-  }
-  @keyframes ring {
-    0%, 100% { box-shadow: 0 0 0 0 rgba(47, 208, 138, 0.45); }
-    50% { box-shadow: 0 0 0 18px rgba(47, 208, 138, 0); }
+    gap: 10px;
+    flex-wrap: wrap;
+    margin-top: 18px;
   }
 
-  .sweep {
-    position: absolute;
-    left: 16px;
-    right: 16px;
-    height: 3px;
-    border-radius: 2px;
-    background: var(--ok);
-    box-shadow: 0 0 16px var(--ok);
-    animation: sweep 1.1s ease-in-out infinite alternate;
-  }
-  @keyframes sweep {
-    from { top: 14%; }
-    to { top: 84%; }
-  }
-
-  .pop { animation: pop 0.35s cubic-bezier(0.2, 0.9, 0.3, 1.2) both; }
-  @keyframes pop {
-    from { opacity: 0; transform: scale(0.94); }
-    to { opacity: 1; transform: none; }
-  }
-
-  .gate-meta { font-size: 0.86rem; color: rgba(255, 255, 255, 0.68); margin: 0; }
-  .gate-title { font-size: 2.15rem; font-weight: 800; line-height: 1.15; margin: 4px 0 0 0; color: #FFFFFF; }
-  .gate-detail { font-size: 0.98rem; line-height: 1.5; color: rgba(255, 255, 255, 0.82); margin: 8px 0 0 0; max-width: 460px; }
-
-  .progress-wrap { margin-top: 16px; max-width: 280px; }
-  .progress-bg { height: 8px; border-radius: 99px; background: rgba(255, 255, 255, 0.16); overflow: hidden; }
-  .progress-fill { height: 100%; border-radius: 99px; background: var(--ok); transition: width 0.14s linear; }
-
-  .fare-row { display: flex; gap: 12px; margin-top: 16px; flex-wrap: wrap; }
-  .fare-box { background: rgba(255, 255, 255, 0.11); border-radius: 16px; padding: 10px 16px; }
-  .fare-box span { display: block; font-size: 0.74rem; color: rgba(255, 255, 255, 0.65); }
-  .fare-box strong { display: block; font-size: 1.4rem; font-weight: 800; margin-top: 2px; }
-
-  .gate-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 20px; align-items: center; }
-  .btn-scan {
+  .btn-primary-gate {
+    height: 40px;
+    padding: 0 18px;
     background: #FFFFFF;
-    color: #0E2A35;
-    border-radius: 16px;
-    padding: 13px 24px;
-    font-size: 0.96rem;
-    font-weight: 800;
+    color: #111827;
+    border: 1px solid #FFFFFF;
+    font-size: 0.85rem;
   }
-  .btn-ghost {
+  .btn-primary-gate:hover:not(:disabled) {
+    background: #F3F4F6;
+  }
+
+  .btn-secondary-gate {
+    height: 40px;
+    padding: 0 14px;
     background: rgba(255, 255, 255, 0.08);
     color: #FFFFFF;
-    border: 1px solid rgba(255, 255, 255, 0.35);
-    border-radius: 16px;
-    padding: 12px 16px;
+    border: 1px solid rgba(255, 255, 255, 0.24);
+    font-size: 0.82rem;
+  }
+  .btn-secondary-gate:hover:not(:disabled) {
+    background: rgba(255, 255, 255, 0.15);
+    border-color: rgba(255, 255, 255, 0.4);
+  }
+
+  /* Sample Preset Bar */
+  .preset-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-top: 14px;
+    padding-top: 12px;
+    border-top: 1px solid rgba(255, 255, 255, 0.1);
+  }
+  .preset-label {
+    font-size: 0.74rem;
+    color: rgba(255, 255, 255, 0.6);
+    font-weight: 500;
+  }
+  .preset-chip {
+    height: 28px;
+    padding: 0 10px;
+    border-radius: 7px;
+    font-size: 0.74rem;
+    background: rgba(255, 255, 255, 0.06);
+    color: rgba(255, 255, 255, 0.85);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+  }
+  .preset-chip.selected {
+    background: rgba(52, 211, 153, 0.18);
+    border-color: #34D399;
+    color: #FFFFFF;
+  }
+
+  /* Blue Line Corridor Map */
+  .corridor-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin-bottom: 14px;
+  }
+  .corridor-head h2 {
+    margin: 0;
+    font-size: 0.95rem;
+    font-weight: 700;
+  }
+
+  .fare-summary {
+    font-size: 0.8rem;
+    color: var(--text-secondary);
+    background: var(--bg-subtle);
+    border: 1px solid var(--border-hairline);
+    padding: 5px 10px;
+    border-radius: 8px;
+  }
+
+  .rail-scroll {
+    overflow-x: auto;
+    padding-bottom: 6px;
+  }
+
+  .rail-list {
+    display: flex;
+    list-style: none;
+    margin: 0;
+    padding: 4px 0;
+    min-width: max-content;
+  }
+
+  .rail-stop {
+    position: relative;
+    width: 74px;
+  }
+
+  .rail-line {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 10px;
+    height: 3px;
+    background: var(--border-hairline);
+  }
+  .rail-line.active { background: var(--brand-blue); }
+
+  .rail-btn {
+    width: 100%;
+    background: transparent;
+    border: none;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 7px;
+    white-space: normal;
+  }
+
+  .node {
+    position: relative;
+    z-index: 2;
+    width: 12px;
+    height: 12px;
+    margin-top: 5px;
+    border-radius: 50%;
+    background: var(--bg-surface);
+    border: 2.5px solid var(--border-strong);
+  }
+  .node.active { border-color: var(--brand-blue); }
+  .node.origin {
+    width: 18px;
+    height: 18px;
+    margin-top: 2px;
+    background: var(--brand-blue);
+    border-color: var(--brand-blue);
+  }
+  .node.current {
+    width: 18px;
+    height: 18px;
+    margin-top: 2px;
+    background: var(--bg-surface);
+    border: 3.5px solid var(--text-primary);
+  }
+
+  .stop-name {
+    font-size: 0.7rem;
+    line-height: 1.25;
+    color: var(--text-muted);
+    text-align: center;
+    padding: 0 3px;
+  }
+  .stop-name.bold {
+    color: var(--text-primary);
+    font-weight: 700;
+  }
+
+  /* Commuter Directory Panel */
+  .dir-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 14px;
+  }
+  .dir-head h2 {
+    margin: 0;
+    font-size: 0.95rem;
+    font-weight: 700;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .btn-enroll {
+    height: 34px;
+    padding: 0 12px;
+    background: var(--brand-blue);
+    color: #FFFFFF;
+    border: 1px solid var(--brand-blue);
+    font-size: 0.8rem;
+  }
+  .btn-enroll:hover { background: var(--brand-blue-hover); }
+
+  .enroll-drawer {
+    background: var(--bg-subtle);
+    border: 1px solid var(--border-hairline);
+    border-radius: 12px;
+    padding: 14px;
+    margin-bottom: 14px;
+  }
+  .enroll-drawer.hidden { display: none; }
+
+  .form-lbl {
+    display: block;
+    font-size: 0.75rem;
+    font-weight: 600;
+    color: var(--text-secondary);
+    margin-bottom: 5px;
+  }
+
+  .form-ctrl {
+    width: 100%;
+    height: 36px;
+    background: var(--bg-surface);
+    color: var(--text-primary);
+    border: 1px solid var(--border-hairline);
+    border-radius: 8px;
+    padding: 0 10px;
+    font-size: 0.85rem;
+    margin-bottom: 10px;
+    outline: none;
+  }
+  .form-ctrl:focus { border-color: var(--brand-blue); }
+
+  .btn-save {
+    width: 100%;
+    height: 38px;
+    background: var(--text-primary);
+    color: var(--bg-surface);
+    border: 1px solid var(--text-primary);
+    font-size: 0.82rem;
+  }
+
+  .commuter-stack {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .commuter-card {
+    border: 1px solid var(--border-hairline);
+    border-radius: 12px;
+    background: var(--bg-surface);
+    padding: 10px 12px;
+    transition: border-color 0.15s ease, background-color 0.15s ease;
+  }
+  .commuter-card.selected {
+    border-color: var(--brand-blue);
+    background: var(--brand-blue-soft);
+  }
+
+  .c-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    cursor: pointer;
+  }
+
+  .c-id-wrap {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
+
+  .dot-status {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--status-ok);
+    flex-shrink: 0;
+  }
+  .dot-status.transit { background: var(--accent-amber); }
+
+  .c-id {
     font-size: 0.88rem;
     font-weight: 700;
   }
 
-  /* Blue Line Station Track */
-  .track-header {
-    display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px;
-  }
-  .track-header h2 { margin: 0; font-size: 1.08rem; font-weight: 800; }
-
-  .track-scroll { overflow-x: auto; margin-top: 14px; padding-bottom: 8px; }
-  .station-list { display: flex; list-style: none; margin: 0; padding: 0; min-width: max-content; }
-  .station-item { position: relative; width: 70px; }
-
-  .station-bar {
-    position: absolute; left: 0; right: 0; top: 10px; height: 4px; background: var(--line);
-  }
-  .station-bar.on { background: var(--metro); }
-
-  .station-btn {
-    position: relative; width: 100%; background: transparent;
-    display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 0;
+  .c-bal {
+    font-size: 0.9rem;
+    font-weight: 700;
   }
 
-  .dot {
-    z-index: 2; width: 14px; height: 14px; margin-top: 5px;
-    border-radius: 50%; border: 3px solid var(--line); background: var(--card);
-  }
-  .dot.on { border-color: var(--metro); }
-  .dot.entry {
-    width: 20px; height: 20px; margin-top: 2px;
-    border-color: var(--metro); background: var(--metro);
-  }
-  .dot.gate {
-    width: 20px; height: 20px; margin-top: 2px;
-    border-color: var(--ink); background: var(--card); border-width: 3px;
+  .c-meta {
+    margin-top: 6px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 0.74rem;
+    color: var(--text-muted);
   }
 
-  .station-label {
-    font-size: 11px; line-height: 1.2; color: var(--muted); text-align: center; padding: 0 3px;
-  }
-  .station-label.active { font-weight: 800; color: var(--ink); }
-
-  /* Right Sidebar: Commuters */
-  .side-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-  .side-title { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 1.08rem; font-weight: 800; }
-
-  .btn-enroll-toggle {
-    display: inline-flex; align-items: center; gap: 6px;
-    background: var(--metro); color: #FFFFFF;
-    border-radius: 12px; padding: 8px 13px; font-size: 0.85rem; font-weight: 700;
+  .c-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
   }
 
-  .enroll-box {
-    margin-top: 14px; background: var(--page); border: 1px solid var(--line);
-    border-radius: 16px; padding: 14px;
+  .mini-btn {
+    height: 24px;
+    padding: 0 8px;
+    border-radius: 6px;
+    font-size: 0.72rem;
+    background: var(--bg-surface);
+    color: var(--text-secondary);
+    border: 1px solid var(--border-hairline);
   }
-  .field-label { display: block; font-size: 0.82rem; font-weight: 700; margin-bottom: 5px; }
-  .field {
-    width: 100%; background: var(--input-bg); color: var(--ink);
-    border: 1px solid var(--line); border-radius: 11px;
-    padding: 9px 12px; font-size: 0.92rem; margin-bottom: 10px;
-  }
-  .field:focus { outline: none; border-color: var(--metro); }
+  .mini-btn:hover { border-color: var(--border-strong); color: var(--text-primary); }
+  .mini-btn.danger:hover { border-color: var(--status-err); color: var(--status-err); }
 
-  .btn-submit {
-    width: 100%; background: #0E2A35; color: #FFFFFF;
-    border-radius: 12px; padding: 11px; font-weight: 700; font-size: 0.92rem;
-  }
-  html[data-theme="dark"] .btn-submit { background: var(--metro); }
-
-  .commuter-list {
-    list-style: none; margin: 14px 0 0 0; padding: 0;
-    display: flex; flex-direction: column; gap: 8px;
-  }
-  .commuter-row {
-    display: flex; align-items: stretch; border-radius: 15px;
-    border: 1px solid var(--line); background: var(--card); overflow: hidden;
-  }
-  .commuter-row.selected { border-color: var(--metro); background: var(--sel-bg); }
-  .commuter-pick {
-    flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px;
-    padding: 11px 12px; background: transparent; text-align: left;
-  }
-  .status-pill { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; background: var(--ok); }
-  .status-pill.transit { background: var(--warn); }
-  .commuter-del { width: 38px; display: grid; place-items: center; background: transparent; color: var(--muted); }
-  .commuter-del:hover { color: #EF4444; }
-
-  .empty-box {
-    margin-top: 14px; border: 1px dashed var(--line);
-    border-radius: 16px; padding: 22px 16px; text-align: center;
-  }
-
-  .toast {
-    position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%);
-    background: #0E2A35; color: #FFFFFF; padding: 11px 20px;
-    border-radius: 14px; font-size: 0.88rem; font-weight: 600;
-    box-shadow: 0 10px 25px rgba(0, 0, 0, 0.22); z-index: 50;
+  .toast-bar {
+    position: fixed;
+    bottom: 20px;
+    right: 24px;
+    background: var(--text-primary);
+    color: var(--bg-surface);
+    padding: 10px 16px;
+    border-radius: 10px;
+    font-size: 0.82rem;
+    font-weight: 600;
+    box-shadow: var(--shadow-md);
+    z-index: 100;
   }
 </style>
 </head>
 <body>
-<div class="wrap" id="app"></div>
+<div class="shell">
+  <!-- Header -->
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3" width="16" height="16" rx="2"/><path d="M4 11h16"/><path d="M12 3v8"/><path d="m8 19-2 3"/><path d="m18 22-2-3"/><circle cx="8.5" cy="15" r="0.8" fill="currentColor"/><circle cx="15.5" cy="15" r="0.8" fill="currentColor"/></svg>
+      </div>
+      <div>
+        <h1 class="brand-title">Palm Vein AFC Turnstile</h1>
+        <div class="brand-sub">
+          <span class="corridor-pill">BLUE LINE • 23 STATIONS</span>
+          <span>Nagole — Raidurg Automated Fare Collection</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="segmented" role="group" aria-label="Theme Switcher">
+      <button id="btnThemeLight" class="seg-item" onclick="setTheme('light')">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+        White
+      </button>
+      <button id="btnThemeDark" class="seg-item" onclick="setTheme('dark')">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+        Black
+      </button>
+    </div>
+  </header>
+
+  <main class="grid-main">
+    <!-- Left Column: Gate Terminal & Corridor -->
+    <section>
+      <div class="gate-bar">
+        <div class="segmented" role="group" aria-label="Gate Direction">
+          <button id="btnModeEntry" class="seg-item" onclick="setMode('ENTRY')">Entry Gate</button>
+          <button id="btnModeExit" class="seg-item" onclick="setMode('EXIT')">Exit Gate</button>
+        </div>
+
+        <div class="station-picker">
+          <label for="gateSelect">Active Terminal</label>
+          <select id="gateSelect" class="station-select" onchange="setGate(this.value)"></select>
+        </div>
+      </div>
+
+      <!-- Turnstile Console -->
+      <div id="turnstileBox" class="turnstile" data-state="idle">
+        <div class="turnstile-grid">
+          <div id="apertureBox" class="aperture">
+            <div class="reticle"></div>
+            <div id="apertureContent"></div>
+            <div id="laserBeam" class="laser-beam" style="display:none;"></div>
+          </div>
+
+          <div>
+            <p id="statusKicker" class="status-kicker"></p>
+            <h2 id="gateHeadline" class="gate-headline"></h2>
+            <p id="gateCopy" class="gate-copy"></p>
+
+            <div id="scanMeter" class="scan-meter" style="display:none;">
+              <div class="meter-track"><div id="meterFill" class="meter-fill" style="width:0%"></div></div>
+              <div id="meterLabel" class="mono" style="font-size:0.75rem; color:rgba(255,255,255,0.75); margin-top:6px;"></div>
+            </div>
+
+            <div id="receiptStrip" class="receipt-strip" style="display:none;"></div>
+
+            <div class="action-bar">
+              <button id="btnPrimaryScan" class="btn-primary-gate" onclick="startScan()"></button>
+              <button id="btnCameraToggle" class="btn-secondary-gate" onclick="toggleCamera()"></button>
+              <label class="btn-secondary-gate btn-label">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+                <span id="uploadBtnText">Upload Frame</span>
+                <input type="file" accept="image/*" style="display:none;" onchange="handleLiveUpload(this)" />
+              </label>
+              <button id="btnQuickFix" class="btn-secondary-gate" style="display:none;" onclick="runQuickFix()"></button>
+            </div>
+
+            <div class="preset-row">
+              <span class="preset-label">Optical Sensor Feed:</span>
+              <button id="presetMatched" class="preset-chip selected" onclick="selectPreset('MATCHED')">Enrolled Palm (Match)</button>
+              <button id="presetMismatch" class="preset-chip" onclick="selectPreset('MISMATCH')">Unregistered Palm (Reject)</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Blue Line Corridor Map -->
+      <div class="card">
+        <div class="corridor-head">
+          <h2>Blue Line Route &amp; Tariff Map</h2>
+          <div id="fareSummary" class="fare-summary mono"></div>
+        </div>
+        <div class="rail-scroll">
+          <ol id="railList" class="rail-list"></ol>
+        </div>
+      </div>
+    </section>
+
+    <!-- Right Column: Commuter Directory -->
+    <aside class="card">
+      <div class="dir-head">
+        <h2>
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="var(--brand-blue)" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+          Commuters (<span id="commuterCount" class="mono">0</span>)
+        </h2>
+        <button id="btnToggleEnroll" class="btn-enroll" onclick="toggleEnrollDrawer()">+ Enroll</button>
+      </div>
+
+      <!-- Focus-Safe Persistent Enrollment Form -->
+      <div id="enrollDrawer" class="enroll-drawer hidden">
+        <label class="form-lbl" for="inpCommuterId">Commuter ID</label>
+        <input id="inpCommuterId" class="form-ctrl mono" type="text" placeholder="HYD-1003" />
+
+        <label class="form-lbl" for="inpWalletBal">Initial Wallet Balance (₹)</label>
+        <input id="inpWalletBal" class="form-ctrl mono" type="number" min="0" max="10000" step="50" value="500" />
+
+        <label class="form-lbl" for="inpEnrollPalm">Biometric Palm Sample (Optional)</label>
+        <input id="inpEnrollPalm" class="form-ctrl" type="file" accept="image/*" style="padding-top:5px;" onchange="handleEnrollUpload(this)" />
+
+        <p id="enrollError" style="display:none; color:var(--status-err); font-size:0.76rem; font-weight:600; margin:0 0 8px 0;"></p>
+        <button class="btn-save" onclick="submitEnrollment()">Register Biometric Profile</button>
+      </div>
+
+      <ul id="commuterStack" class="commuter-stack"></ul>
+    </aside>
+  </main>
+</div>
+
+<div id="toastBar" class="toast-bar" style="display:none;"></div>
 
 <script>
-// Official Hyderabad Metro Blue Line Corridor (23 Stations: Nagole to Raidurg)
 const STATIONS = [
-  "Nagole","Uppal","Stadium","NGRI","Habsiguda","Tarnaka","Mettuguda",
-  "Secunderabad East","Parade Grounds","Paradise","Rasoolpura","Prakash Nagar",
-  "Begumpet","Ameerpet","Madhura Nagar","Yusufguda","Road No. 5 Jubilee Hills",
-  "Jubilee Hills Check Post","Peddamma Gudi","Madhapur","Durgam Cheruvu",
-  "Hitec City","Raidurg"
+  "Nagole", "Uppal", "Stadium", "NGRI", "Habsiguda", "Tarnaka", "Mettuguda",
+  "Secunderabad East", "Parade Grounds", "Paradise", "Rasoolpura", "Prakash Nagar",
+  "Begumpet", "Ameerpet", "Madhura Nagar", "Yusufguda", "Road No. 5 Jubilee Hills",
+  "Jubilee Hills Check Post", "Peddamma Gudi", "Madhapur", "Durgam Cheruvu",
+  "Hitec City", "Raidurg"
 ];
 
-const STORAGE_KEY = "hm_palm_afc_v2";
-const THEME_KEY = "hm_palm_theme_v2";
+const STORE_KEY = "hm_afc_pro_v1";
+const THEME_KEY = "hm_afc_pro_theme";
 
 let state = {
   theme: localStorage.getItem(THEME_KEY) || "light",
-  passengers: JSON.parse(localStorage.getItem(STORAGE_KEY) || "null") || [
-    { commuterId: "HYD-1001", balance: 500, status: "Registered", entryStation: null, lastAction: "Enrolled 10:00 AM", palmHash: "PALM-1001" },
-    { commuterId: "HYD-1002", balance: 120, status: "Registered", entryStation: null, lastAction: "Enrolled 10:05 AM", palmHash: "PALM-1002" }
+  commuters: JSON.parse(localStorage.getItem(STORE_KEY) || "null") || [
+    { id: "HYD-1001", balance: 500, status: "Registered", entryStation: null, lastAction: "Enrolled 10:00 AM", sig: "PRESET_A" },
+    { id: "HYD-1002", balance: 120, status: "Registered", entryStation: null, lastAction: "Enrolled 10:05 AM", sig: "PRESET_B" }
   ],
   selectedId: "HYD-1001",
   mode: "ENTRY",
   gate: "Nagole",
+  sensorFeed: "MATCHED", // MATCHED | MISMATCH | UPLOADED | CAMERA
+  uploadedLiveSig: "",
+  uploadedLiveName: "",
+  enrollSig: "",
+  cameraStream: null,
   decision: {
     kind: "idle",
-    title: "Ready to scan",
-    detail: "Hold your palm 8-12 cm above the sensor."
+    title: "Ready for palm scan",
+    detail: "Place palm 8–12 cm above the optical sensor to authenticate.",
+    quickFix: null
   },
-  progress: 0,
   busy: false,
-  showEnroll: false,
-  newId: "",
-  preload: "500",
-  enrollFileName: "",
-  enrollPalmSig: "",
-  livePalmSig: "",
-  liveFileName: "",
-  formError: "",
-  toast: ""
+  progress: 0
 };
 
 document.documentElement.setAttribute("data-theme", state.theme);
 
-function escapeHtml(str) {
-  return String(str ?? "")
+function escapeHtml(s) {
+  return String(s ?? "")
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
@@ -444,489 +954,540 @@ function escapeHtml(str) {
     .replace(/'/g, "&#39;");
 }
 
-function savePassengers() {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(state.passengers));
+function saveStore() {
+  localStorage.setItem(STORE_KEY, JSON.stringify(state.commuters));
+}
+
+function inr(v) {
+  return "₹" + Number(v).toLocaleString("en-IN");
+}
+
+function timeNow() {
+  return new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+}
+
+let toastHandle = null;
+function notify(msg) {
+  const el = document.getElementById("toastBar");
+  el.textContent = msg;
+  el.style.display = "block";
+  if (toastHandle) clearTimeout(toastHandle);
+  toastHandle = setTimeout(() => { el.style.display = "none"; }, 3000);
+}
+
+function computeGreenHash(file, callback) {
+  const reader = new FileReader();
+  reader.onload = (e) => {
+    const img = new Image();
+    img.onload = () => {
+      const c = document.createElement("canvas");
+      c.width = 16;
+      c.height = 16;
+      const ctx = c.getContext("2d");
+      ctx.drawImage(img, 0, 0, 16, 16);
+      const px = ctx.getImageData(0, 0, 16, 16).data;
+      const greens = [];
+      let sum = 0;
+      for (let i = 0; i < px.length; i += 4) {
+        greens.push(px[i + 1]);
+        sum += px[i + 1];
+      }
+      const mean = sum / greens.length;
+      callback(greens.map(g => (g >= mean ? "1" : "0")).join(""));
+    };
+    img.src = e.target.result;
+  };
+  reader.readAsDataURL(file);
+}
+
+function hashSimilarity(a, b) {
+  if (!a || !b || a.length !== b.length) return 0;
+  let hits = 0;
+  for (let i = 0; i < a.length; i++) if (a[i] === b[i]) hits++;
+  return Math.round((hits / a.length) * 100);
 }
 
 function setTheme(t) {
   state.theme = t;
   localStorage.setItem(THEME_KEY, t);
   document.documentElement.setAttribute("data-theme", t);
-  render();
-}
-
-function stops(from, to) {
-  return from ? Math.abs(STATIONS.indexOf(to) - STATIONS.indexOf(from)) : 0;
-}
-
-function fareFor(from, to) {
-  return from ? Math.min(60, 10 + stops(from, to) * 4) : 30;
-}
-
-function inr(n) {
-  return "₹" + Number(n).toLocaleString("en-IN");
-}
-
-function nowLabel() {
-  return new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-}
-
-let toastTimer = null;
-function showToast(msg) {
-  state.toast = msg;
-  render();
-  if (toastTimer) clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => {
-    state.toast = "";
-    render();
-  }, 3500);
-}
-
-function getNextId() {
-  const max = state.passengers.reduce((m, p) => Math.max(m, Number(p.commuterId.replace("HYD-", "")) || 0), 1000);
-  return `HYD-${max + 1}`;
-}
-
-// Compute perceptual grayscale signature of uploaded palm image for strict fail-closed matching
-function computeImageSignature(file, cb) {
-  const reader = new FileReader();
-  reader.onload = function(ev) {
-    const img = new Image();
-    img.onload = function() {
-      const canvas = document.createElement("canvas");
-      canvas.width = 16;
-      canvas.height = 16;
-      const ctx = canvas.getContext("2d");
-      ctx.drawImage(img, 0, 0, 16, 16);
-      const data = ctx.getImageData(0, 0, 16, 16).data;
-      const vals = [];
-      let sum = 0;
-      for (let i = 0; i < data.length; i += 4) {
-        const g = data[i + 1]; // Green channel vascular contrast
-        vals.push(g);
-        sum += g;
-      }
-      const avg = sum / vals.length;
-      const bits = vals.map(v => (v >= avg ? "1" : "0")).join("");
-      cb(bits);
-    };
-    img.src = ev.target.result;
-  };
-  reader.readAsDataURL(file);
-}
-
-function compareSignatures(sigA, sigB) {
-  if (!sigA || !sigB || sigA.length !== sigB.length) return 0;
-  let same = 0;
-  for (let i = 0; i < sigA.length; i++) {
-    if (sigA[i] === sigB[i]) same++;
-  }
-  return Math.round((same / sigA.length) * 100);
-}
-
-function handleEnrollFile(input) {
-  const f = input.files && input.files[0];
-  if (!f) return;
-  state.enrollFileName = f.name;
-  computeImageSignature(f, (sig) => {
-    state.enrollPalmSig = sig;
-    render();
-  });
-}
-
-function handleLiveFile(input) {
-  const f = input.files && input.files[0];
-  if (!f) return;
-  state.liveFileName = f.name;
-  computeImageSignature(f, (sig) => {
-    state.livePalmSig = sig;
-    state.decision = { kind: "idle", title: "Palm frame captured", detail: `Ready to verify ${f.name} against enrolled template.` };
-    render();
-  });
-}
-
-function choosePassenger(id) {
-  if (state.busy) return;
-  const p = state.passengers.find(x => x.commuterId === id);
-  if (!p) return;
-  state.selectedId = id;
-  state.mode = p.status === "In Transit" ? "EXIT" : "ENTRY";
-  state.decision = { kind: "idle", title: "Ready to scan", detail: "Hold your palm 8-12 cm above the sensor." };
-  render();
+  renderAll();
 }
 
 function setMode(m) {
   if (state.busy) return;
   state.mode = m;
-  state.decision = { kind: "idle", title: "Ready to scan", detail: "Hold your palm 8-12 cm above the sensor." };
-  render();
+  state.decision = { kind: "idle", title: "Ready for palm scan", detail: "Place palm 8–12 cm above the optical sensor to authenticate.", quickFix: null };
+  renderAll();
 }
 
 function setGate(st) {
   if (state.busy) return;
   state.gate = st;
-  state.decision = { kind: "idle", title: "Ready to scan", detail: "Hold your palm 8-12 cm above the sensor." };
-  render();
+  state.decision = { kind: "idle", title: "Ready for palm scan", detail: "Place palm 8–12 cm above the optical sensor to authenticate.", quickFix: null };
+  renderAll();
 }
 
-function toggleEnroll() {
-  state.showEnroll = !state.showEnroll;
-  state.formError = "";
-  render();
+function selectPreset(type) {
+  if (state.busy) return;
+  state.sensorFeed = type;
+  state.uploadedLiveName = "";
+  state.uploadedLiveSig = "";
+  renderAll();
 }
 
-function enrollCommuter() {
-  const id = (state.newId.trim() || getNextId()).toUpperCase();
-  const amount = Number(state.preload);
+function handleLiveUpload(inp) {
+  const f = inp.files && inp.files[0];
+  if (!f) return;
+  computeGreenHash(f, (sig) => {
+    state.sensorFeed = "UPLOADED";
+    state.uploadedLiveName = f.name;
+    state.uploadedLiveSig = sig;
+    state.decision = { kind: "idle", title: "Frame loaded", detail: `Ready to verify ${f.name} against enrolled template.`, quickFix: null };
+    renderAll();
+  });
+}
+
+function handleEnrollUpload(inp) {
+  const f = inp.files && inp.files[0];
+  if (!f) return;
+  computeGreenHash(f, (sig) => { state.enrollSig = sig; });
+}
+
+async function toggleCamera() {
+  if (state.cameraStream) {
+    state.cameraStream.getTracks().forEach(t => t.stop());
+    state.cameraStream = null;
+    state.sensorFeed = "MATCHED";
+    renderAll();
+    return;
+  }
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user" } });
+    state.cameraStream = stream;
+    state.sensorFeed = "CAMERA";
+    renderAll();
+  } catch (err) {
+    notify("Camera unavailable in browser. Use sample presets or upload a frame.");
+  }
+}
+
+function toggleEnrollDrawer() {
+  const drawer = document.getElementById("enrollDrawer");
+  const isHidden = drawer.classList.contains("hidden");
+  if (isHidden) {
+    const maxNum = state.commuters.reduce((m, c) => Math.max(m, Number(c.id.replace("HYD-", "")) || 0), 1000);
+    document.getElementById("inpCommuterId").value = `HYD-${maxNum + 1}`;
+    document.getElementById("inpWalletBal").value = "500";
+    document.getElementById("enrollError").style.display = "none";
+    drawer.classList.remove("hidden");
+    document.getElementById("btnToggleEnroll").textContent = "Close";
+  } else {
+    drawer.classList.add("hidden");
+    document.getElementById("btnToggleEnroll").textContent = "+ Enroll";
+  }
+}
+
+function submitEnrollment() {
+  const id = document.getElementById("inpCommuterId").value.trim().toUpperCase();
+  const bal = Number(document.getElementById("inpWalletBal").value);
+  const errEl = document.getElementById("enrollError");
+
   if (!/^HYD-\d{3,}$/.test(id)) {
-    state.formError = "Use the format HYD-1001.";
-    return render();
+    errEl.textContent = "Enter ID in format HYD-1003.";
+    errEl.style.display = "block";
+    return;
   }
-  if (!Number.isFinite(amount) || amount < 0 || amount > 10000) {
-    state.formError = "Enter an amount between ₹0 and ₹10,000.";
-    return render();
+  if (!Number.isFinite(bal) || bal < 0 || bal > 10000) {
+    errEl.textContent = "Wallet balance must be between ₹0 and ₹10,000.";
+    errEl.style.display = "block";
+    return;
   }
-  if (state.passengers.some(p => p.commuterId === id)) {
-    state.formError = `${id} is already enrolled.`;
-    return render();
+  if (state.commuters.some(c => c.id === id)) {
+    errEl.textContent = `${id} is already registered.`;
+    errEl.style.display = "block";
+    return;
   }
 
-  state.passengers.push({
-    commuterId: id,
-    balance: amount,
+  state.commuters.push({
+    id,
+    balance: bal,
     status: "Registered",
     entryStation: null,
-    lastAction: `Enrolled ${nowLabel()}`,
-    palmHash: state.enrollPalmSig || `PALM-${id}`
+    lastAction: `Enrolled ${timeNow()}`,
+    sig: state.enrollSig || `PRESET_${id}`
   });
-  state.passengers.sort((a, b) => a.commuterId.localeCompare(b.commuterId));
-  savePassengers();
+  state.commuters.sort((a, b) => a.id.localeCompare(b.id));
+  saveStore();
 
   state.selectedId = id;
   state.mode = "ENTRY";
-  state.decision = { kind: "idle", title: "Ready to scan", detail: "Hold your palm 8-12 cm above the sensor." };
-  state.newId = "";
-  state.enrollFileName = "";
-  state.enrollPalmSig = "";
-  state.showEnroll = false;
-  state.formError = "";
-  showToast(`${id} enrolled with ${inr(amount)}.`);
+  state.enrollSig = "";
+  document.getElementById("inpEnrollPalm").value = "";
+  document.getElementById("enrollDrawer").classList.add("hidden");
+  document.getElementById("btnToggleEnroll").textContent = "+ Enroll";
+  state.decision = { kind: "idle", title: "Profile registered", detail: `${id} enrolled with ${inr(bal)}. Present palm to scan.`, quickFix: null };
+  notify(`${id} enrolled.`);
+  renderAll();
 }
 
-function removeCommuter(id) {
+function pickCommuter(id) {
   if (state.busy) return;
-  state.passengers = state.passengers.filter(p => p.commuterId !== id);
-  savePassengers();
+  const c = state.commuters.find(x => x.id === id);
+  if (!c) return;
+  state.selectedId = id;
+  state.mode = c.status === "In Transit" ? "EXIT" : "ENTRY";
+  state.decision = { kind: "idle", title: "Ready for palm scan", detail: "Place palm 8–12 cm above the optical sensor to authenticate.", quickFix: null };
+  renderAll();
+}
+
+function addBalance(id, amount) {
+  if (state.busy) return;
+  const c = state.commuters.find(x => x.id === id);
+  if (!c) return;
+  c.balance += amount;
+  c.lastAction = `Top-up ${inr(amount)} • ${timeNow()}`;
+  saveStore();
   if (state.selectedId === id) {
-    state.selectedId = state.passengers[0]?.commuterId || "";
-    state.decision = { kind: "idle", title: "Ready to scan", detail: "Hold your palm 8-12 cm above the sensor." };
+    state.decision = { kind: "idle", title: "Wallet credited", detail: `New balance: ${inr(c.balance)}. Ready to scan.`, quickFix: null };
   }
-  showToast(`${id} removed.`);
+  notify(`Added ${inr(amount)} to ${id}.`);
+  renderAll();
 }
 
-function topUp() {
-  const p = state.passengers.find(x => x.commuterId === state.selectedId);
-  if (!p || state.busy) return;
-  p.balance += 100;
-  p.lastAction = `Top-up ₹100 ${nowLabel()}`;
-  savePassengers();
-  state.decision = { kind: "idle", title: "Ready to scan", detail: "Hold your palm 8-12 cm above the sensor." };
-  showToast(`Added ₹100 to ${p.commuterId}. Scan again.`);
+function deleteCommuter(id) {
+  if (state.busy) return;
+  state.commuters = state.commuters.filter(c => c.id !== id);
+  saveStore();
+  if (state.selectedId === id) {
+    state.selectedId = state.commuters[0]?.id || "";
+    state.decision = { kind: "idle", title: "Ready for palm scan", detail: "Select or enroll a commuter profile.", quickFix: null };
+  }
+  notify(`${id} removed.`);
+  renderAll();
 }
 
-function scanPalm() {
-  const p = state.passengers.find(x => x.commuterId === state.selectedId);
-  if (!p || state.busy) return;
+function runQuickFix() {
+  const fix = state.decision.quickFix;
+  if (!fix) return;
+  if (fix === "TOPUP") addBalance(state.selectedId, 100);
+  if (fix === "TO_EXIT") setMode("EXIT");
+  if (fix === "TO_ENTRY") setMode("ENTRY");
+}
+
+function startScan() {
+  const c = state.commuters.find(x => x.id === state.selectedId);
+  if (!c || state.busy) return;
 
   state.busy = true;
   state.progress = 0;
-  state.decision = { kind: "scanning", title: "Reading palm veins", detail: "Matching subcutaneous vein pattern and checking liveness." };
-  render();
+  state.decision = { kind: "scanning", title: "Scanning palm veins...", detail: "Capturing NIR vascular pattern and verifying liveness.", quickFix: null };
+  renderAll();
 
-  let v = 0;
-  const iv = setInterval(() => {
-    v += Math.floor(Math.random() * 20) + 15;
-    if (v >= 100) {
-      clearInterval(iv);
+  const timer = setInterval(() => {
+    state.progress += Math.floor(Math.random() * 22) + 18;
+    if (state.progress >= 100) {
       state.progress = 100;
-      decideGate(p);
+      clearInterval(timer);
+      evaluateTurnstile(c);
     } else {
-      state.progress = v;
-      render();
+      document.getElementById("meterFill").style.width = state.progress + "%";
+      document.getElementById("meterLabel").textContent = `Vascular feature extraction: ${state.progress}%`;
     }
-  }, 120);
+  }, 110);
 }
 
-function decideGate(p) {
-  // If user uploaded a live palm scan & enrolled with a real palm scan, verify biometric match
-  if (state.livePalmSig && p.palmHash && p.palmHash.length === 256) {
-    const score = compareSignatures(state.livePalmSig, p.palmHash);
-    if (score < 78) {
+function evaluateTurnstile(c) {
+  // 1. Biometric Verification (Fail-Closed)
+  if (state.sensorFeed === "MISMATCH") {
+    state.decision = {
+      kind: "denied",
+      title: "Biometric mismatch",
+      detail: `Subcutaneous vein pattern did not match ${c.id} (confidence 18%, threshold 78%).`,
+      quickFix: null
+    };
+    state.busy = false;
+    return renderAll();
+  }
+
+  if (state.sensorFeed === "UPLOADED" && c.sig.length === 256) {
+    const sim = hashSimilarity(state.uploadedLiveSig, c.sig);
+    if (sim < 78) {
       state.decision = {
         kind: "denied",
-        title: "Palm not recognized",
-        detail: `Vein signature match for ${p.commuterId} was ${score}% (minimum 78% required).`
+        title: "Biometric mismatch",
+        detail: `Uploaded palm match for ${c.id} was ${sim}% (minimum 78% required).`,
+        quickFix: null
       };
       state.busy = false;
-      return render();
+      return renderAll();
     }
   }
 
-  if (state.mode === "ENTRY" && p.status === "In Transit") {
-    state.decision = {
-      kind: "denied",
-      title: "Already in transit",
-      detail: `${p.commuterId} entered at ${p.entryStation}. Exit first, then tap in again.`,
-      action: "exit"
-    };
-  } else if (state.mode === "ENTRY" && p.balance < 10) {
-    state.decision = {
-      kind: "denied",
-      title: "Minimum balance required",
-      detail: `Entry requires at least ₹10. Wallet has ${inr(p.balance)}.`,
-      action: "topup"
-    };
-  } else if (state.mode === "EXIT" && p.status !== "In Transit") {
-    state.decision = {
-      kind: "denied",
-      title: "No journey to close",
-      detail: `${p.commuterId} has not tapped in yet.`,
-      action: "entry"
-    };
-  } else if (state.mode === "EXIT" && p.entryStation === state.gate) {
-    state.decision = {
-      kind: "denied",
-      title: "Same-station exit blocked",
-      detail: `You tapped in at ${state.gate}. Select your destination station on the Blue Line.`
-    };
-  } else if (state.mode === "EXIT") {
-    const fare = fareFor(p.entryStation, state.gate);
-    if (p.balance < fare) {
+  // 2. Metro AFC Business Rules
+  if (state.mode === "ENTRY") {
+    if (c.status === "In Transit") {
       state.decision = {
         kind: "denied",
-        title: "Balance too low",
-        detail: `Fare is ${inr(fare)} but the wallet has ${inr(p.balance)}.`,
-        action: "topup"
+        title: "Already in transit",
+        detail: `${c.id} tapped in at ${c.entryStation}. Complete exit before re-entering.`,
+        quickFix: "TO_EXIT"
+      };
+    } else if (c.balance < 10) {
+      state.decision = {
+        kind: "denied",
+        title: "Insufficient entry balance",
+        detail: `Minimum ₹10 required to enter. Current wallet balance: ${inr(c.balance)}.`,
+        quickFix: "TOPUP"
       };
     } else {
-      const origin = p.entryStation;
-      p.balance -= fare;
-      p.status = "Registered";
-      p.entryStation = null;
-      p.lastAction = `Exited ${state.gate} • ${inr(fare)} ${nowLabel()}`;
-      savePassengers();
+      c.status = "In Transit";
+      c.entryStation = state.gate;
+      c.lastAction = `Entered ${state.gate} • ${timeNow()}`;
+      saveStore();
+      state.mode = "EXIT";
       state.decision = {
         kind: "approved",
-        title: "Gate open",
-        detail: `Exited at ${state.gate} from ${origin}. Fare deducted from wallet.`,
-        fare: fare,
-        balanceAfter: p.balance
+        title: "Gate unlocked — Proceed",
+        detail: `Authenticated ${c.id} at ${state.gate}. Select destination station to tap out.`,
+        quickFix: null
       };
-      state.mode = "ENTRY";
     }
   } else {
-    p.status = "In Transit";
-    p.entryStation = state.gate;
-    p.lastAction = `Entered ${state.gate} ${nowLabel()}`;
-    savePassengers();
-    state.decision = {
-      kind: "approved",
-      title: "Gate open",
-      detail: `Entered at ${state.gate}. Pick the exit station on the line to continue.`
-    };
-    state.mode = "EXIT";
+    if (c.status !== "In Transit" || !c.entryStation) {
+      state.decision = {
+        kind: "denied",
+        title: "No active entry record",
+        detail: `${c.id} has not tapped in at an entry gate.`,
+        quickFix: "TO_ENTRY"
+      };
+    } else if (c.entryStation === state.gate) {
+      state.decision = {
+        kind: "denied",
+        title: "Same-station exit blocked",
+        detail: `Origin and exit gates are both ${state.gate}. Choose a destination station.`,
+        quickFix: null
+      };
+    } else {
+      const stopsCount = Math.abs(STATIONS.indexOf(state.gate) - STATIONS.indexOf(c.entryStation));
+      const fare = Math.min(60, 10 + stopsCount * 4);
+      if (c.balance < fare) {
+        state.decision = {
+          kind: "denied",
+          title: "Insufficient balance for exit",
+          detail: `Trip fare from ${c.entryStation} is ${inr(fare)}; wallet holds ${inr(c.balance)}.`,
+          quickFix: "TOPUP"
+        };
+      } else {
+        const origin = c.entryStation;
+        c.balance -= fare;
+        c.status = "Registered";
+        c.entryStation = null;
+        c.lastAction = `Exited ${state.gate} (-${inr(fare)}) • ${timeNow()}`;
+        saveStore();
+        state.mode = "ENTRY";
+        state.decision = {
+          kind: "approved",
+          title: "Gate unlocked — Thank you",
+          detail: `Journey ${origin} → ${state.gate} (${stopsCount} stops) settled.`,
+          fare,
+          balanceAfter: c.balance,
+          quickFix: null
+        };
+      }
+    }
   }
 
   state.busy = false;
-  render();
+  renderAll();
 }
 
-function render() {
-  const selected = state.passengers.find(p => p.commuterId === state.selectedId);
+function renderAll() {
+  // Theme buttons
+  document.getElementById("btnThemeLight").classList.toggle("active", state.theme === "light");
+  document.getElementById("btnThemeDark").classList.toggle("active", state.theme === "dark");
+
+  // Mode buttons
+  const btnEntry = document.getElementById("btnModeEntry");
+  const btnExit = document.getElementById("btnModeExit");
+  btnEntry.classList.toggle("active", state.mode === "ENTRY");
+  btnExit.classList.toggle("active", state.mode === "EXIT");
+  btnEntry.disabled = state.busy;
+  btnExit.disabled = state.busy;
+
+  // Station dropdown
+  const sel = document.getElementById("gateSelect");
+  if (sel.options.length === 0) {
+    STATIONS.forEach(s => {
+      const opt = document.createElement("option");
+      opt.value = s;
+      opt.textContent = s;
+      sel.appendChild(opt);
+    });
+  }
+  sel.value = state.gate;
+  sel.disabled = state.busy;
+
+  // Turnstile state & aperture
+  const selected = state.commuters.find(c => c.id === state.selectedId);
   const k = state.decision.kind;
+  const turnstile = document.getElementById("turnstileBox");
+  turnstile.setAttribute("data-state", k);
+
+  const aperture = document.getElementById("apertureBox");
+  aperture.classList.toggle("scanning", k === "scanning");
+  document.getElementById("laserBeam").style.display = k === "scanning" ? "block" : "none";
+
+  const apContent = document.getElementById("apertureContent");
+  if (state.cameraStream) {
+    if (!apContent.querySelector("video")) {
+      apContent.innerHTML = `<video id="camVid" autoplay playsinline muted></video>`;
+    }
+    const vid = document.getElementById("camVid");
+    if (vid && vid.srcObject !== state.cameraStream) vid.srcObject = state.cameraStream;
+  } else if (k === "approved") {
+    apContent.innerHTML = `<svg width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="#34D399" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></svg>`;
+  } else if (k === "denied") {
+    apContent.innerHTML = `<svg width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="#F87171" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg>`;
+  } else {
+    apContent.innerHTML = `<svg width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="rgba(255,255,255,0.85)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M18 11V6a2 2 0 0 0-2-2 2 2 0 0 0-2 2"/><path d="M14 10V4a2 2 0 0 0-2-2 2 2 0 0 0-2 2v2"/><path d="M10 10.5V6a2 2 0 0 0-2-2 2 2 0 0 0-2 2v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"/></svg>`;
+  }
+
+  // Kicker, Headline, Copy
+  const kicker = document.getElementById("statusKicker");
+  if (selected) {
+    kicker.innerHTML = `
+      <span class="kicker-badge mono">${escapeHtml(selected.id)}</span>
+      <span class="mono">${inr(selected.balance)}</span>
+      <span>•</span>
+      <span>${state.mode === "ENTRY" ? "Tap In" : "Tap Out"} @ <strong>${escapeHtml(state.gate)}</strong></span>
+    `;
+  } else {
+    kicker.innerHTML = `<span class="kicker-badge">NO ACTIVE PROFILE</span>`;
+  }
+
+  document.getElementById("gateHeadline").textContent = selected ? state.decision.title : "Select a commuter";
+  document.getElementById("gateCopy").textContent = selected ? state.decision.detail : "Choose a profile on the right or enroll a new palm template.";
+
+  // Scan meter
+  const meter = document.getElementById("scanMeter");
+  meter.style.display = k === "scanning" ? "block" : "none";
+  if (k === "scanning") {
+    document.getElementById("meterFill").style.width = state.progress + "%";
+    document.getElementById("meterLabel").textContent = `Vascular feature extraction: ${state.progress}%`;
+  }
+
+  // Receipt strip
+  const receipt = document.getElementById("receiptStrip");
+  if (state.decision.fare !== undefined) {
+    receipt.style.display = "flex";
+    receipt.innerHTML = `
+      <div class="receipt-cell"><span>Fare Deducted</span><strong class="mono">${inr(state.decision.fare)}</strong></div>
+      <div class="receipt-cell"><span>Remaining Balance</span><strong class="mono">${inr(state.decision.balanceAfter)}</strong></div>
+    `;
+  } else {
+    receipt.style.display = "none";
+  }
+
+  // Action buttons
+  const btnScan = document.getElementById("btnPrimaryScan");
+  btnScan.disabled = !selected || state.busy;
+  btnScan.innerHTML = `
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><line x1="7" y1="12" x2="17" y2="12"/></svg>
+    <span>${state.busy ? "Verifying..." : (state.mode === "ENTRY" ? "Scan Palm to Enter" : "Scan Palm to Exit")}</span>
+  `;
+
+  const btnCam = document.getElementById("btnCameraToggle");
+  btnCam.disabled = state.busy;
+  btnCam.innerHTML = `
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></svg>
+    <span>${state.cameraStream ? "Stop Camera" : "Live Camera"}</span>
+  `;
+
+  document.getElementById("uploadBtnText").textContent = state.uploadedLiveName ? state.uploadedLiveName : "Upload Frame";
+
+  const btnFix = document.getElementById("btnQuickFix");
+  if (state.decision.quickFix) {
+    btnFix.style.display = "inline-flex";
+    btnFix.textContent = state.decision.quickFix === "TOPUP"
+      ? "Quick Top-Up +₹100"
+      : (state.decision.quickFix === "TO_EXIT" ? "Switch to Exit Gate" : "Switch to Entry Gate");
+  } else {
+    btnFix.style.display = "none";
+  }
+
+  // Preset chips
+  document.getElementById("presetMatched").classList.toggle("selected", state.sensorFeed === "MATCHED");
+  document.getElementById("presetMismatch").classList.toggle("selected", state.sensorFeed === "MISMATCH");
+
+  // Corridor Map
   const entryIdx = selected?.entryStation ? STATIONS.indexOf(selected.entryStation) : -1;
   const gateIdx = STATIONS.indexOf(state.gate);
   const lo = entryIdx >= 0 ? Math.min(entryIdx, gateIdx) : -1;
   const hi = entryIdx >= 0 ? Math.max(entryIdx, gateIdx) : -1;
-  const preview = (state.mode === "EXIT" && selected?.entryStation)
-    ? { n: stops(selected.entryStation, state.gate), fare: fareFor(selected.entryStation, state.gate) }
-    : null;
 
-  let iconSvg = `<svg width="78" height="78" viewBox="0 0 24 24" fill="none" stroke="rgba(255,255,255,0.88)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M18 11V6a2 2 0 0 0-2-2a2 2 0 0 0-2 2"/><path d="M14 10V4a2 2 0 0 0-2-2a2 2 0 0 0-2 2v2"/><path d="M10 10.5V6a2 2 0 0 0-2-2a2 2 0 0 0-2 2v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"/></svg>`;
-  if (k === "approved") {
-    iconSvg = `<svg class="pop" width="80" height="80" viewBox="0 0 24 24" fill="none" stroke="#2FD08A" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></svg>`;
-  } else if (k === "denied") {
-    iconSvg = `<svg class="pop" width="80" height="80" viewBox="0 0 24 24" fill="none" stroke="#FF7A7A" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" x2="12" y1="8" y2="12"/><line x1="12" x2="12.01" y1="16" y2="16"/></svg>`;
+  const summary = document.getElementById("fareSummary");
+  if (state.mode === "EXIT" && selected?.entryStation) {
+    const n = Math.abs(gateIdx - entryIdx);
+    const est = Math.min(60, 10 + n * 4);
+    summary.textContent = `${selected.entryStation} → ${state.gate} • ${n} stops • ${inr(est)}`;
+  } else {
+    summary.textContent = "Tariff: ₹10 base + ₹4/stop (Max ₹60)";
   }
 
-  const stationNodes = STATIONS.map((s, i) => {
-    const on = i >= lo && lo >= 0 && i <= hi;
-    const isGate = i === gateIdx;
-    const isEntry = i === entryIdx;
-    const dotCls = isGate ? "dot gate" : (isEntry ? "dot entry" : (on ? "dot on" : "dot"));
+  const rail = document.getElementById("railList");
+  rail.innerHTML = STATIONS.map((s, i) => {
+    const activeSeg = lo >= 0 && i >= lo && i <= hi;
+    const isOrigin = i === entryIdx;
+    const isCurrent = i === gateIdx;
+    const nodeCls = isCurrent ? "node current" : (isOrigin ? "node origin" : (activeSeg ? "node active" : "node"));
     return `
-      <li class="station-item">
-        <span class="station-bar ${on ? "on" : ""}"></span>
-        <button class="station-btn" ${state.busy ? "disabled" : ""} onclick="setGate('${s.replace(/'/g, "\\'")}')" title="${escapeHtml(s)}">
-          <span class="${dotCls}"></span>
-          <span class="station-label ${(isGate || isEntry) ? "active" : ""}">${escapeHtml(s)}</span>
+      <li class="rail-stop">
+        <span class="rail-line ${activeSeg ? "active" : ""}"></span>
+        <button class="rail-btn" ${state.busy ? "disabled" : ""} onclick="setGate('${s.replace(/'/g, "\\'")}')">
+          <span class="${nodeCls}"></span>
+          <span class="stop-name ${(isOrigin || isCurrent) ? "bold" : ""}">${escapeHtml(s)}</span>
         </button>
       </li>
     `;
   }).join("");
 
-  const passengerRows = state.passengers.map(p => {
-    const on = p.commuterId === state.selectedId;
-    const sub = p.status === "In Transit" ? `In transit from ${p.entryStation}` : p.lastAction;
-    return `
-      <li class="commuter-row ${on ? "selected" : ""}">
-        <button class="commuter-pick" onclick="choosePassenger('${escapeHtml(p.commuterId)}')">
-          <span class="status-pill ${p.status === "In Transit" ? "transit" : ""}"></span>
-          <span style="min-width:0; flex:1;">
-            <span class="num" style="display:block; font-weight:700; font-size:0.95rem;">${escapeHtml(p.commuterId)}</span>
-            <span style="display:block; font-size:0.78rem; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHtml(sub)}</span>
-          </span>
-          <span class="num" style="font-weight:800; font-size:0.95rem;">${inr(p.balance)}</span>
-        </button>
-        <button class="commuter-del" ${state.busy ? "disabled" : ""} onclick="removeCommuter('${escapeHtml(p.commuterId)}')" title="Remove">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>
-        </button>
-      </li>
-    `;
-  }).join("");
-
-  document.getElementById("app").innerHTML = `
-    <div class="topbar">
-      <div class="brand">
-        <div class="brand-icon">
-          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect width="16" height="16" x="4" y="3" rx="2"/><path d="M4 11h16"/><path d="M12 3v8"/><path d="m8 19-2 3"/><path d="m18 22-2-3"/><path d="M8 15h.01"/><path d="M16 15h.01"/></svg>
-        </div>
-        <div>
-          <h1>Palm Vein Fare Gate</h1>
-          <p>Hyderabad Metro Blue Line, Nagole to Raidurg. Prototype simulation.</p>
-        </div>
-      </div>
-
-      <div class="theme-toggle">
-        <button class="theme-btn ${state.theme === "light" ? "active" : ""}" onclick="setTheme('light')">White Theme</button>
-        <button class="theme-btn ${state.theme === "dark" ? "active" : ""}" onclick="setTheme('dark')">Black Theme</button>
-      </div>
-    </div>
-
-    <div class="main-grid">
-      <section>
-        <div class="controls-row">
-          <div class="seg-group">
-            <button class="seg-btn ${state.mode === "ENTRY" ? "active" : ""}" ${state.busy ? "disabled" : ""} onclick="setMode('ENTRY')">Entry gate</button>
-            <button class="seg-btn ${state.mode === "EXIT" ? "active" : ""}" ${state.busy ? "disabled" : ""} onclick="setMode('EXIT')">Exit gate</button>
-          </div>
-          <span style="font-size:0.88rem; color:var(--muted);">
-            Gate at <b style="color:var(--ink);">${escapeHtml(state.gate)}</b>. Tap a station below to move the gate.
-          </span>
-        </div>
-
-        <div class="gate" data-kind="${escapeHtml(k)}">
-          <div class="gate-inner">
-            <div class="scanner-box">
-              <div class="ring-circle ${k === "scanning" ? "scanning" : ""}">
-                ${iconSvg}
-              </div>
-              ${k === "scanning" ? '<div class="sweep"></div>' : ''}
+  // Commuter Directory
+  document.getElementById("commuterCount").textContent = state.commuters.length;
+  const stack = document.getElementById("commuterStack");
+  if (state.commuters.length === 0) {
+    stack.innerHTML = `<li style="text-align:center; padding:24px 12px; color:var(--text-muted); font-size:0.84rem; border:1px dashed var(--border-hairline); border-radius:12px;">No commuters enrolled. Click <strong>+ Enroll</strong> above to create a profile.</li>`;
+  } else {
+    stack.innerHTML = state.commuters.map(c => {
+      const isSel = c.id === state.selectedId;
+      const inTransit = c.status === "In Transit";
+      const subText = inTransit ? `In transit from ${c.entryStation}` : c.lastAction;
+      return `
+        <li class="commuter-card ${isSel ? "selected" : ""}">
+          <div class="c-top" onclick="pickCommuter('${escapeHtml(c.id)}')">
+            <div class="c-id-wrap">
+              <span class="dot-status ${inTransit ? "transit" : ""}"></span>
+              <span class="c-id mono">${escapeHtml(c.id)}</span>
             </div>
-
-            <div class="pop">
-              <p class="gate-meta">
-                ${selected ? `${escapeHtml(selected.commuterId)}  •  ${inr(selected.balance)}  •  ${state.mode === "ENTRY" ? "Tap in" : "Tap out"} at ${escapeHtml(state.gate)}` : "No commuter selected"}
-              </p>
-              <h2 class="gate-title">${selected ? escapeHtml(state.decision.title) : "Pick a commuter"}</h2>
-              <p class="gate-detail">${selected ? escapeHtml(state.decision.detail) : "Choose someone from the commuter list, or enroll a new palm."}</p>
-
-              ${k === "scanning" ? `
-                <div class="progress-wrap">
-                  <div class="progress-bg"><div class="progress-fill" style="width:${state.progress}%"></div></div>
-                  <p class="num" style="font-size:0.82rem; color:rgba(255,255,255,0.75); margin:6px 0 0 0;">Match ${state.progress}%</p>
-                </div>
-              ` : ""}
-
-              ${state.decision.fare !== undefined ? `
-                <div class="fare-row">
-                  <div class="fare-box"><span>Fare charged</span><strong class="num">${inr(state.decision.fare)}</strong></div>
-                  <div class="fare-box"><span>Wallet balance</span><strong class="num">${inr(state.decision.balanceAfter)}</strong></div>
-                </div>
-              ` : ""}
-
-              <div class="gate-actions">
-                <button class="btn-scan" ${(!selected || state.busy) ? "disabled" : ""} onclick="scanPalm()">
-                  ${state.busy && k === "scanning" ? "Scanning…" : (state.mode === "ENTRY" ? "Scan palm to enter" : "Scan palm to exit")}
-                </button>
-                <label class="btn-ghost" style="cursor:pointer;">
-                  ${state.liveFileName ? `Palm: ${escapeHtml(state.liveFileName)}` : "Upload Palm Frame"}
-                  <input type="file" accept="image/*" style="display:none;" onchange="handleLiveFile(this)" />
-                </label>
-                ${state.decision.action === "topup" ? `<button class="btn-ghost" onclick="topUp()">Add ₹100</button>` : ""}
-                ${state.decision.action === "exit" ? `<button class="btn-ghost" onclick="setMode('EXIT')">Switch to exit gate</button>` : ""}
-                ${state.decision.action === "entry" ? `<button class="btn-ghost" onclick="setMode('ENTRY')">Switch to entry gate</button>` : ""}
-              </div>
+            <span class="c-bal mono">${inr(c.balance)}</span>
+          </div>
+          <div class="c-meta">
+            <span style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHtml(subText)}</span>
+            <div class="c-actions">
+              <button class="mini-btn mono" onclick="addBalance('${escapeHtml(c.id)}', 100)">+₹100</button>
+              <button class="mini-btn danger" onclick="deleteCommuter('${escapeHtml(c.id)}')" title="Remove">×</button>
             </div>
           </div>
-        </div>
-
-        <div class="panel">
-          <div class="track-header">
-            <h2>Journey on the Blue Line</h2>
-            <span class="num" style="font-size:0.86rem; color:var(--muted);">
-              ${preview ? `${escapeHtml(selected.entryStation)} to ${escapeHtml(state.gate)}: <b style="color:var(--ink);">${preview.n} stops, ${inr(preview.fare)}</b>` : "Fare is worked out at exit: ₹10 base + ₹4 per stop, max ₹60."}
-            </span>
-          </div>
-          <div class="track-scroll">
-            <ol class="station-list">${stationNodes}</ol>
-          </div>
-        </div>
-      </section>
-
-      <aside class="panel">
-        <div class="side-header">
-          <h2 class="side-title">
-            <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="var(--metro)" stroke-width="2.2"><path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1"/><path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4"/></svg>
-            Commuters
-          </h2>
-          <button class="btn-enroll-toggle" onclick="toggleEnroll()">
-            ${state.showEnroll ? "Close" : "+ Enroll"}
-          </button>
-        </div>
-
-        ${state.showEnroll ? `
-          <div class="enroll-box">
-            <label class="field-label">Commuter ID</label>
-            <input class="field num" placeholder="${getNextId()}" value="${escapeHtml(state.newId)}" oninput="state.newId = this.value.toUpperCase()" />
-            <label class="field-label">Starting wallet balance (₹)</label>
-            <input class="field num" inputmode="numeric" value="${escapeHtml(state.preload)}" oninput="state.preload = this.value.replace(/\\D/g, '')" />
-            <label class="field-label">Palm Vein Sample (Optional)</label>
-            <input type="file" accept="image/*" class="field" style="padding:6px;" onchange="handleEnrollFile(this)" />
-            ${state.formError ? `<p style="color:#DC2626; font-size:0.82rem; font-weight:700; margin:0 0 8px 0;">${escapeHtml(state.formError)}</p>` : ""}
-            <button class="btn-submit" onclick="enrollCommuter()">Enroll commuter</button>
-          </div>
-        ` : ""}
-
-        ${state.passengers.length === 0 ? `
-          <div class="empty-box">
-            <p style="font-weight:800; margin:0;">No commuters yet</p>
-            <p style="font-size:0.84rem; color:var(--muted); margin:6px 0 0 0;">Enroll your first commuter to try the gate.</p>
-          </div>
-        ` : `
-          <ul class="commuter-list">${passengerRows}</ul>
-        `}
-      </aside>
-    </div>
-
-    ${state.toast ? `<div class="toast">${escapeHtml(state.toast)}</div>` : ""}
-  `;
+        </li>
+      `;
+    }).join("");
+  }
 }
 
-render();
+renderAll();
 </script>
 </body>
 </html>
 """
 
-components.html(HTML_APP, height=840, scrolling=True)
+components.html(HTML_APP, height=880, scrolling=True)
