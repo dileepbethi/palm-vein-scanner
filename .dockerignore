@@ -1,0 +1,6 @@
+﻿.venv
+.git
+.gradio
+__pycache__
+*.png
+*.jpg
